@@ -2,9 +2,11 @@
 
 # webo
 
-A health panel for your server — CPU, memory, disk, temperature, battery and
-network on a single screen, genuinely lightweight (one Rust binary, < 50 MB of
-RAM), with a JSON API ready for automation and agents (MCP).
+A health and project panel for your server — CPU, memory, disk, temperature,
+battery and network on a single screen, plus the projects running on the
+machine: their containers, deploys, logs, errors, databases and domains.
+Genuinely lightweight (one Rust binary, < 50 MB of RAM), with a JSON API and
+an MCP server ready for automation and agents.
 
 ```
 docker compose -f deploy/docker-compose.yml up -d --build
@@ -12,6 +14,8 @@ docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
 ## What it shows
+
+**The machine**
 
 - **CPU** — usage, load, 24 h sparkline
 - **Memory** — used/total, sparkline
@@ -24,6 +28,16 @@ docker compose -f deploy/docker-compose.yml up -d --build
 Cards for metrics your hardware doesn't have (a battery in a datacenter, say)
 simply disappear.
 
+**The projects**
+
+- Every project on the server: stack, up or down, domain, CPU/memory, open
+  errors and last deploy
+- One project in full: containers, uptime, restarts, disk, last build
+- Indexed logs and issues grouped by cause, with stack traces
+- The project's database: tables, rows, SQL, and backups
+- Deploys from a GitHub repo, environment variables (values always masked),
+  and custom domains
+
 ## API (the same contract the panel uses)
 
 | Endpoint | Returns |
@@ -31,16 +45,30 @@ simply disappear.
 | `GET /api/v1/snapshot` | everything about the current moment |
 | `GET /api/v1/history?minutes=1440` | CPU/RAM/network series (15 s samples, 24 h in memory) |
 | `GET /api/v1/system` | machine identity (hostname, OS, kernel, hardware) |
-| `GET /healthz` | `ok` |
+| `GET /api/v1/processes` | the process table |
+| `GET /api/v1/docker` | images, volumes, what a prune would free |
+| `GET /api/v1/projects` | every project with its live numbers |
+| `GET /api/v1/projects/{slug}` | one project in full |
+| `GET /api/v1/projects/{slug}/logs` | indexed logs (`q`, `level`, `container`) |
+| `GET /api/v1/projects/{slug}/errors` | issues grouped by cause |
+| `GET /healthz` | `ok` — public |
 
 Nothing is UI-only: everything the panel shows comes from these endpoints —
-they are how an MCP server (or any automation) sees the machine.
+they are how an MCP server (or any automation) sees the machine. The full
+reference, including project creation, deploys, databases and login, is in
+[`docs/api.md`](docs/api.md).
 
-The full reference — authentication, the 19 MCP tools, and what an agent is
-allowed to change — is in [`docs/`](docs/).
+## MCP and CLI
+
+webo serves MCP at `POST /mcp` (JSON-RPC 2.0): 19 tools — reading the
+machine and the projects, plus guarded writes (SQL with a backup first,
+deploys, environment variables, domains, deleting a project) — 3 prompts
+and 2 resources. Every writing call is logged in webo's own logs. See
+[`docs/mcp.md`](docs/mcp.md).
 
 For the terminal there is a CLI in [`cli/`](cli/) that speaks the same MCP
-endpoint, one subcommand per tool (`webo projects`, `webo status <slug>`…).
+endpoint, one subcommand per tool (`webo projects`, `webo status <slug>`…),
+so a tool added to the server shows up in the CLI without a new release.
 
 ## Configuration
 
@@ -59,9 +87,15 @@ metrics.
 
 ## Security
 
-webo has **no built-in authentication** (it is a read-only observer). Don't
-expose port 5050 directly to the internet: put an authenticating proxy,
-Cloudflare Access, or a VPN/private network in front of it.
+webo can run with sign-in (Google, via Clerk), personal tokens and
+device approval for agents — see [`docs/authentication.md`](docs/authentication.md).
+Writing tools are guarded: a SQL write takes a backup first, restoring a
+backup and deleting a project need explicit confirmation, and secret values
+are masked in both directions.
+
+Even with login on, don't expose port 5050 directly to the internet: put an
+authenticating proxy, Cloudflare Access, or a VPN/private network in front
+of it.
 
 ## License
 
